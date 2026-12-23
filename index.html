@@ -1,0 +1,1405 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#b45309" />
+  <title>Sổ Tay Doanh Số Cafe - POS Offline-First</title>
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .active-tab { color: #b45309; background-color: #fef3c7; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] hidden bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl text-sm font-medium flex items-center gap-2 transition-all duration-300">
+    <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400"></i>
+    <span id="toast-msg">Thông báo</span>
+  </div>
+
+  <!-- AUTH SCREEN -->
+  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-amber-50 via-orange-50 to-amber-100">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden border border-amber-100">
+      <div class="bg-amber-700 p-6 text-white text-center relative">
+        <div class="w-16 h-16 bg-white/20 backdrop-blur rounded-2xl mx-auto flex items-center justify-center text-3xl mb-3 shadow-inner">
+          <i class="fa-solid fa-mug-hot"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight">Sổ Tay Cafe</h1>
+        <p class="text-amber-100 text-sm mt-1">Bấm 1 chạm • Mất mạng vẫn bán • Tự đồng bộ</p>
+        <div class="mt-3 inline-flex items-center gap-1.5 bg-amber-800/60 px-3 py-1 rounded-full text-xs font-semibold text-amber-100">
+          <i class="fa-solid fa-gift text-yellow-300"></i> Dùng thử 3 ngày • Sau đó 100k/tháng
+        </div>
+      </div>
+
+      <div class="p-6">
+        <div class="flex bg-slate-100 p-1 rounded-xl mb-5">
+          <button onclick="switchAuthTab('login')" id="tab-login" class="flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow text-amber-700 transition">Đăng nhập</button>
+          <button onclick="switchAuthTab('register')" id="tab-register" class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition">Đăng ký quán mới</button>
+        </div>
+
+        <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+          <div id="field-shop-name" class="hidden">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Tên quán Cafe</label>
+            <input type="text" id="auth-shop-name" placeholder="VD: Cafe Cô Ba" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 outline-none text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Email</label>
+            <input type="email" id="auth-email" required placeholder="chuquan@gmail.com" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 outline-none text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Mật khẩu</label>
+            <input type="password" id="auth-password" required placeholder="Tối thiểu 6 ký tự" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 outline-none text-sm" />
+          </div>
+          <button type="submit" id="auth-submit-btn" class="w-full py-3.5 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-xl shadow-lg shadow-amber-700/30 transition active:scale-[0.98]">
+            Đăng nhập ngay
+          </button>
+        </form>
+
+        <div class="relative my-5 text-center">
+          <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
+          <span class="relative bg-white px-3 text-xs text-slate-400 font-medium">HOẶC</span>
+        </div>
+
+        <button onclick="loginDemo()" class="w-full py-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold rounded-xl text-sm transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-bolt"></i> Dùng thử ngay (Chế độ Demo 3 ngày)
+        </button>
+
+        <p id="supabase-status-badge" class="text-center text-[11px] text-slate-400 mt-4">
+          <i class="fa-solid fa-database"></i> Đang kiểm tra kết nối Supabase...
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="main-app" class="hidden min-h-screen flex flex-col pb-20 md:pb-6">
+    <!-- TOP TRIAL / PRO BANNER -->
+    <div id="subscription-banner" class="bg-emerald-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm">
+      <div class="flex items-center gap-2">
+        <i class="fa-solid fa-clock"></i>
+        <span id="sub-banner-text">Đang tải trạng thái gói...</span>
+      </div>
+      <button onclick="openPaywallModal()" class="bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-bold transition">
+        Nâng cấp Pro
+      </button>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 px-4 py-3 flex items-center justify-between shadow-sm">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 bg-amber-700 text-white rounded-xl flex items-center justify-center text-lg shadow">
+          <i class="fa-solid fa-mug-hot"></i>
+        </div>
+        <div>
+          <h2 id="header-shop-name" class="font-extrabold text-slate-900 leading-tight text-sm md:text-base">Quán Cafe</h2>
+          <p id="header-user-email" class="text-[11px] text-slate-500 truncate max-w-[160px] md:max-w-xs">user@email.com</p>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+        <button onclick="switchPage('pos')" data-nav="pos" class="nav-btn px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 active-tab">
+          <i class="fa-solid fa-cash-register"></i> Bán hàng
+        </button>
+        <button onclick="switchPage('debts')" data-nav="debts" class="nav-btn px-4 py-2 rounded-lg text-sm font-bold text-slate-600 flex items-center gap-2">
+          <i class="fa-solid fa-book-bookmark"></i> Sổ nợ <span id="nav-debt-badge" class="hidden bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <button onclick="switchPage('reports')" data-nav="reports" class="nav-btn px-4 py-2 rounded-lg text-sm font-bold text-slate-600 flex items-center gap-2">
+          <i class="fa-solid fa-chart-pie"></i> Doanh thu
+        </button>
+        <button onclick="switchPage('menu')" data-nav="menu" class="nav-btn px-4 py-2 rounded-lg text-sm font-bold text-slate-600 flex items-center gap-2">
+          <i class="fa-solid fa-utensils"></i> Menu
+        </button>
+        <button onclick="switchPage('account')" data-nav="account" class="nav-btn px-4 py-2 rounded-lg text-sm font-bold text-slate-600 flex items-center gap-2">
+          <i class="fa-solid fa-user-gear"></i> Tài khoản
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <!-- Offline Sync Badge -->
+        <button id="pending-sync-btn" onclick="syncPendingOrders(true)" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-1.5" title="Đơn chưa đẩy lên mạng — bấm để đồng bộ ngay">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          <span id="pending-sync-count">0</span>
+        </button>
+        <div class="text-right hidden sm:block">
+          <div class="text-[10px] text-slate-400 font-bold uppercase">Hôm nay</div>
+          <div id="header-today-revenue" class="text-sm font-extrabold text-emerald-600">0đ</div>
+        </div>
+        <button onclick="syncAllData()" title="Đồng bộ dữ liệu" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+          <i id="sync-icon" class="fa-solid fa-rotate text-sm"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- PAGE CONTENT -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 md:p-5">
+
+      <!-- 1. POS PAGE -->
+      <section id="page-pos" class="page-section grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-8 flex flex-col gap-3">
+          <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 flex flex-col gap-3">
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              <span class="text-xs font-bold text-slate-400 uppercase shrink-0 mr-1"><i class="fa-solid fa-chair"></i> Bàn:</span>
+              <div id="table-selector" class="flex items-center gap-1.5"></div>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <button onclick="filterCategory('Tất cả')" class="cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-700 text-white shrink-0">Tất cả</button>
+              <button onclick="filterCategory('Cà Phê')" class="cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 shrink-0">Cà Phê</button>
+              <button onclick="filterCategory('Nước Ngọt')" class="cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 shrink-0">Nước Ngọt</button>
+              <button onclick="filterCategory('Mì Gói / Đồ Ăn')" class="cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 shrink-0">Mì Gói / Đồ Ăn</button>
+              <button onclick="filterCategory('Khác')" class="cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 shrink-0">Khác</button>
+            </div>
+          </div>
+
+          <div id="pos-product-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"></div>
+        </div>
+
+        <div class="lg:col-span-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 sticky top-20 flex flex-col max-h-[75vh]">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 class="font-extrabold text-slate-800 flex items-center gap-2">
+                  <i class="fa-solid fa-receipt text-amber-600"></i>
+                  <span id="cart-table-label">Mang đi</span>
+                </h3>
+                <p id="network-status-text" class="text-[11px] text-emerald-600 font-medium">● Trực tuyến — tự đồng bộ</p>
+              </div>
+              <button onclick="clearCart()" class="text-xs font-bold text-rose-500 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition">
+                <i class="fa-solid fa-trash-can"></i> Xóa
+              </button>
+            </div>
+
+            <div id="cart-items" class="flex-1 overflow-y-auto p-3 space-y-2 min-h-[140px]">
+              <div class="text-center text-slate-400 py-8 text-sm">
+                <i class="fa-solid fa-mug-saucer text-3xl mb-2 opacity-30 block"></i>
+                Chưa chọn món nào
+              </div>
+            </div>
+
+            <div class="p-4 border-t border-slate-100 bg-slate-50 rounded-b-2xl space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-bold text-slate-600">Tổng cộng:</span>
+                <span id="cart-total" class="text-2xl font-extrabold text-amber-700">0đ</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="openDebtOrderModal()" class="py-3 px-3 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold rounded-xl text-sm transition flex items-center justify-center gap-1.5">
+                  <i class="fa-solid fa-book-bookmark"></i> Ghi nợ
+                </button>
+                <button onclick="checkoutOrder('paid')" class="py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-1.5 active:scale-[0.98]">
+                  <i class="fa-solid fa-check-double"></i> Thu tiền
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. DEBTS PAGE -->
+      <section id="page-debts" class="page-section hidden space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="bg-white p-4 rounded-2xl border border-rose-100 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs font-bold text-slate-500 uppercase">Tổng tiền khách đang nợ</p>
+              <p id="total-debt-amount" class="text-2xl font-extrabold text-rose-600 mt-1">0đ</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-hand-holding-dollar"></i>
+            </div>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p class="text-xs font-bold text-slate-500 uppercase">Số phiếu ghi nợ chưa thu</p>
+              <p id="total-debt-count" class="text-2xl font-extrabold text-slate-800 mt-1">0 phiếu</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center text-xl">
+              <i class="fa-solid fa-file-invoice"></i>
+            </div>
+          </div>
+        </div>
+        <div id="debt-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- 3. REPORTS PAGE -->
+      <section id="page-reports" class="page-section hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <button onclick="setReportRange('today')" data-range="today" class="range-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-amber-700 shadow">Hôm nay</button>
+            <button onclick="setReportRange('week')" data-range="week" class="range-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-500">7 ngày</button>
+            <button onclick="setReportRange('month')" data-range="month" class="range-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-500">Tháng này</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="copyZaloReport()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-share-nodes"></i> Copy gửi Zalo
+            </button>
+            <button onclick="exportCSVReport()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-file-csv"></i> Xuất CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400 uppercase">Doanh thu đã thu</p>
+            <p id="rep-revenue" class="text-xl md:text-2xl font-extrabold text-emerald-600 mt-1">0đ</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400 uppercase">Số đơn đã bán</p>
+            <p id="rep-orders" class="text-xl md:text-2xl font-extrabold text-slate-800 mt-1">0</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400 uppercase">Tổng ly / món</p>
+            <p id="rep-items-count" class="text-xl md:text-2xl font-extrabold text-amber-700 mt-1">0</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400 uppercase">Đang ghi nợ</p>
+            <p id="rep-debt" class="text-xl md:text-2xl font-extrabold text-rose-600 mt-1">0đ</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-100 font-extrabold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-fire text-orange-500"></i> Thống kê số lượng từng món
+            </div>
+            <div id="rep-item-breakdown" class="divide-y divide-slate-100 max-h-96 overflow-y-auto"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b border-slate-100 font-extrabold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-clock-rotate-left text-blue-500"></i> Lịch sử đơn hàng
+            </div>
+            <div id="rep-order-history" class="divide-y divide-slate-100 max-h-96 overflow-y-auto"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. MENU MANAGEMENT PAGE -->
+      <section id="page-menu" class="page-section hidden space-y-4">
+        <div class="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div>
+            <h3 class="font-extrabold text-slate-800">Quản lý thực đơn</h3>
+            <p class="text-xs text-slate-500">Thêm, sửa giá hoặc xóa món bán hàng</p>
+          </div>
+          <button onclick="openProductModal()" class="px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-sm font-bold flex items-center gap-2 shadow">
+            <i class="fa-solid fa-plus"></i> Thêm món
+          </button>
+        </div>
+        <div id="menu-manage-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </section>
+
+      <!-- 5. ACCOUNT & SEPAY ADMIN PAGE -->
+      <section id="page-account" class="page-section hidden space-y-4 max-w-2xl mx-auto">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 id="acc-shop-name" class="text-lg font-extrabold text-slate-900">Tên quán</h3>
+              <p id="acc-email" class="text-sm text-slate-500">email@gmail.com</p>
+            </div>
+            <span id="acc-plan-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">Dùng thử</span>
+          </div>
+
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-sm">
+            <div class="flex justify-between items-center gap-2">
+              <span class="text-slate-500">Tên quán:</span>
+              <div class="flex items-center gap-1.5">
+                <input id="acc-edit-shop-name" type="text" class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold text-slate-800 w-40 text-right bg-white" />
+                <button onclick="updateShopName()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">Lưu</button>
+              </div>
+            </div>
+            <div class="flex justify-between"><span class="text-slate-500">Hạn sử dụng đến:</span> <strong id="acc-expiry-date">--/--/----</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Thời gian còn lại:</span> <strong id="acc-days-left" class="text-emerald-600">--</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Mã SePay định danh:</span> <strong id="acc-sepay-code" class="font-mono text-amber-700">CF----</strong></div>
+            <div class="flex justify-between"><span class="text-slate-500">Đơn chờ đẩy lên mạng:</span> <strong id="acc-pending-count" class="text-slate-800">0 đơn</strong></div>
+          </div>
+
+          <button onclick="openPaywallModal()" class="w-full py-3 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-crown"></i> Gia hạn Pro 100.000đ/tháng
+          </button>
+        </div>
+
+        <button onclick="logout()" class="w-full py-3 bg-white hover:bg-slate-100 text-rose-600 border border-slate-200 font-bold rounded-2xl text-sm transition">
+          <i class="fa-solid fa-right-from-bracket mr-1"></i> Đăng xuất tài khoản
+        </button>
+      </section>
+    </main>
+
+    <!-- MOBILE BOTTOM NAV -->
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30 flex items-center justify-around px-1 pt-2 safe-bottom shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+      <button onclick="switchPage('pos')" data-nav="pos" class="nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold active-tab">
+        <i class="fa-solid fa-cash-register text-lg mb-0.5"></i> Bán hàng
+      </button>
+      <button onclick="switchPage('debts')" data-nav="debts" class="nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold text-slate-500 relative">
+        <i class="fa-solid fa-book-bookmark text-lg mb-0.5"></i> Sổ nợ
+        <span id="mob-debt-badge" class="hidden absolute top-0 right-4 bg-rose-500 text-white text-[9px] w-4 h-4 rounded-full flex items-center justify-center">0</span>
+      </button>
+      <button onclick="switchPage('reports')" data-nav="reports" class="nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold text-slate-500">
+        <i class="fa-solid fa-chart-pie text-lg mb-0.5"></i> Báo cáo
+      </button>
+      <button onclick="switchPage('menu')" data-nav="menu" class="nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold text-slate-500">
+        <i class="fa-solid fa-utensils text-lg mb-0.5"></i> Menu
+      </button>
+      <button onclick="switchPage('account')" data-nav="account" class="nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold text-slate-500">
+        <i class="fa-solid fa-user-gear text-lg mb-0.5"></i> Tài khoản
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: GHI NỢ -->
+  <div id="debt-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+      <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+        <i class="fa-solid fa-book-bookmark text-rose-500"></i> Ghi sổ nợ khách quen
+      </h3>
+      <div>
+        <label class="text-xs font-bold text-slate-500 uppercase">Tên khách hàng</label>
+        <input id="debt-customer-name" type="text" placeholder="VD: Anh Tư hàng xóm" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 outline-none text-sm" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500 uppercase">Ghi chú (tùy chọn)</label>
+        <input id="debt-note" type="text" placeholder="VD: Cuối tuần trả" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 outline-none text-sm" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('debt-modal')" class="flex-1 py-3 bg-slate-100 text-slate-600 font-bold rounded-xl text-sm">Hủy</button>
+        <button onclick="confirmDebtOrder()" class="flex-1 py-3 bg-rose-600 text-white font-bold rounded-xl text-sm shadow">Lưu ghi nợ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: THÊM / SỬA MÓN -->
+  <div id="product-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+      <h3 id="product-modal-title" class="text-lg font-extrabold text-slate-900">Thêm món mới</h3>
+      <input type="hidden" id="prod-id" />
+      <div>
+        <label class="text-xs font-bold text-slate-500 uppercase">Tên món</label>
+        <input id="prod-name" type="text" placeholder="VD: Cà phê sữa đá" class="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs font-bold text-slate-500 uppercase">Giá bán (VNĐ)</label>
+          <input id="prod-price" type="number" placeholder="18000" class="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 uppercase">Icon / Emoji</label>
+          <input id="prod-icon" type="text" value="☕" class="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-center" />
+        </div>
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500 uppercase">Danh mục</label>
+        <select id="prod-cat" class="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm bg-white">
+          <option>Cà Phê</option>
+          <option>Nước Ngọt</option>
+          <option>Mì Gói / Đồ Ăn</option>
+          <option>Khác</option>
+        </select>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('product-modal')" class="flex-1 py-3 bg-slate-100 text-slate-600 font-bold rounded-xl text-sm">Hủy</button>
+        <button onclick="saveProduct()" class="flex-1 py-3 bg-amber-700 text-white font-bold rounded-xl text-sm shadow">Lưu món</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PAYWALL & SEPAY VIETQR -->
+  <div id="paywall-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[60] hidden items-center justify-center p-3 overflow-y-auto">
+    <div class="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl my-auto">
+      <div class="bg-gradient-to-r from-amber-700 to-orange-600 p-5 text-white relative">
+        <button id="paywall-close-btn" onclick="closeModal('paywall-modal')" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+        <span class="inline-block bg-white/20 text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full mb-2">Thanh toán tự động SePay</span>
+        <h3 class="text-xl font-extrabold">Nâng cấp Gói Pro — 100.000đ/tháng</h3>
+        <p id="paywall-subtitle" class="text-amber-100 text-xs mt-1">Chuyển khoản đúng nội dung để hệ thống tự động mở khóa 30 ngày.</p>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-center">
+          <img id="vietqr-img" src="" alt="VietQR SePay" class="w-52 h-52 mx-auto rounded-xl bg-white p-2 shadow-sm border" />
+          <p class="text-[11px] text-slate-500 mt-2"><i class="fa-solid fa-qrcode"></i> Quét bằng app Ngân hàng bất kỳ (tự điền số tiền & nội dung)</p>
+        </div>
+
+        <div class="space-y-2 text-sm">
+          <div class="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-100">
+            <span class="text-slate-500">Ngân hàng:</span>
+            <strong id="qr-bank-name" class="text-slate-900">MB</strong>
+          </div>
+          <div class="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-100">
+            <span class="text-slate-500">Số tài khoản:</span>
+            <div class="flex items-center gap-2">
+              <strong id="qr-acc-no" class="font-mono text-slate-900">0123456789</strong>
+              <button onclick="copyText(document.getElementById('qr-acc-no').innerText)" class="text-xs text-blue-600 font-bold">Copy</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-100">
+            <span class="text-slate-500">Số tiền:</span>
+            <strong class="text-emerald-600 font-extrabold">100.000đ</strong>
+          </div>
+          <div class="flex items-center justify-between bg-amber-50 px-3.5 py-2.5 rounded-xl border border-amber-200">
+            <span class="text-amber-800 font-semibold">Nội dung CK:</span>
+            <div class="flex items-center gap-2">
+              <strong id="qr-content" class="font-mono text-amber-800 font-extrabold">CF----</strong>
+              <button onclick="copyText(document.getElementById('qr-content').innerText)" class="text-xs text-amber-700 font-bold underline">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl py-2 px-3 font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+          <span>Đang tự động lắng nghe SePay... Chuyển xong sẽ tự mở khóa!</span>
+        </div>
+
+        <button onclick="checkPaymentStatus()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow-lg transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-rotate"></i> Tôi đã chuyển khoản — Kiểm tra ngay
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CẤU HÌNH SUPABASE & NGÂN HÀNG NHẬN TIỀN SEPAY
+    // =========================================================================
+    const SUPABASE_URL = 'https://zvvogviynhynnncoadbj.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_O-OTfTf0daiK7vBf0RUGpg_jzaarvC5';
+    const BANK_CONFIG = { bank: 'MB', acc: '0946296269', owner: 'CHU HE THONG CAFE' };
+
+    const isSupabaseConfigured =
+      SUPABASE_URL.startsWith('https://') &&
+      !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
+      !SUPABASE_ANON_KEY.includes('YOUR_ANON_KEY');
+
+    const supabaseClient = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    const DEFAULT_PRODUCTS = [
+      { id: 'p1', name: 'Cà phê đen đá', price: 15000, category: 'Cà Phê', icon: '☕' },
+      { id: 'p2', name: 'Cà phê sữa đá', price: 18000, category: 'Cà Phê', icon: '🧋' },
+      { id: 'p3', name: 'Bạc xỉu đá', price: 22000, category: 'Cà Phê', icon: '🥛' },
+      { id: 'p4', name: 'Sting dâu / vàng', price: 15000, category: 'Nước Ngọt', icon: '🍓' },
+      { id: 'p5', name: 'Bò húc (Redbull)', price: 18000, category: 'Nước Ngọt', icon: '🐂' },
+      { id: 'p6', name: 'Pepsi / Coca', price: 15000, category: 'Nước Ngọt', icon: '🥤' },
+      { id: 'p7', name: 'Nước suối', price: 8000, category: 'Nước Ngọt', icon: '💧' },
+      { id: 'p8', name: 'Mì gói trứng', price: 20000, category: 'Mì Gói / Đồ Ăn', icon: '🍜' },
+      { id: 'p9', name: 'Mì gói xúc xích', price: 22000, category: 'Mì Gói / Đồ Ăn', icon: '🌭' },
+      { id: 'p10', name: 'Bánh mì ốp la', price: 20000, category: 'Mì Gói / Đồ Ăn', icon: '🥖' },
+      { id: 'p11', name: 'Trà đá (ly)', price: 3000, category: 'Khác', icon: '🧊' },
+      { id: 'p12', name: 'Thuốc lá lẻ (gói)', price: 25000, category: 'Khác', icon: '🚬' }
+    ];
+
+    let currentUser = null;
+    let profile = null;
+    let products = [];
+    let orders = [];
+    let cartsByTable = {};
+    let currentTable = 'Mang đi';
+    let currentCategory = 'Tất cả';
+    let reportRange = 'today';
+    let authMode = 'login';
+    let isSyncingQueue = false;
+    let realtimeChannel = null;
+    let paywallPollTimer = null;
+
+    const getCart = () => {
+      if (!cartsByTable[currentTable]) cartsByTable[currentTable] = [];
+      return cartsByTable[currentTable];
+    };
+    const setCart = (items) => { cartsByTable[currentTable] = items; };
+
+    const vnd = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
+    const escapeHtml = (str) => String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+    const genUUID = () => (crypto.randomUUID ? crypto.randomUUID() : 'cid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9));
+    const randomSepayCode = () => 'CF' + Math.random().toString(36).substring(2, 7).toUpperCase();
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').innerText = msg;
+      document.getElementById('toast-icon').className = isError
+        ? 'fa-solid fa-circle-exclamation text-rose-400'
+        : 'fa-solid fa-circle-check text-emerald-400';
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    async function copyText(txt) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(txt);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = txt;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        showToast('Đã copy: ' + txt);
+      } catch {
+        showToast('Không thể copy tự động, vui lòng copy thủ công.', true);
+      }
+    }
+
+    // =========================================================================
+    // 2. HÀNG ĐỢI OFFLINE (LƯU CỤC BỘ -> CÓ MẠNG TỰ ĐẨY VỀ SUPABASE)
+    // =========================================================================
+    const cacheKey = () => `cafe_cache_${currentUser?.id || 'anon'}`;
+    const queueKey = () => `cafe_pending_orders_${currentUser?.id || 'anon'}`;
+
+    function getPendingQueue() {
+      try { return JSON.parse(localStorage.getItem(queueKey()) || '[]'); } catch { return []; }
+    }
+
+    function setPendingQueue(list) {
+      localStorage.setItem(queueKey(), JSON.stringify(list));
+      updateNetworkAndQueueUI();
+    }
+
+    function saveCache() {
+      if (!currentUser) return;
+      localStorage.setItem(cacheKey(), JSON.stringify({ profile, products, orders }));
+    }
+
+    function loadCache() {
+      try { return JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch { return null; }
+    }
+
+    function updateNetworkAndQueueUI() {
+      const online = navigator.onLine;
+      const pending = getPendingQueue().length;
+      const netEl = document.getElementById('network-status-text');
+      if (netEl) {
+        netEl.innerText = online
+          ? (pending > 0 ? `● Đang online — còn ${pending} đơn chờ đẩy` : '● Trực tuyến — tự đồng bộ')
+          : `○ Mất mạng — đang lưu máy (${pending} đơn chờ)`;
+        netEl.className = online ? 'text-[11px] text-emerald-600 font-medium' : 'text-[11px] text-amber-600 font-bold';
+      }
+      const btn = document.getElementById('pending-sync-btn');
+      const cnt = document.getElementById('pending-sync-count');
+      const accCnt = document.getElementById('acc-pending-count');
+      if (btn && cnt) {
+        cnt.innerText = pending;
+        btn.classList.toggle('hidden', pending === 0);
+      }
+      if (accCnt) accCnt.innerText = pending + ' đơn';
+    }
+
+    async function syncPendingOrders(manual = false) {
+      if (!isSupabaseConfigured || !currentUser || !navigator.onLine || isSyncingQueue) return;
+      const queue = getPendingQueue();
+      if (queue.length === 0) {
+        if (manual) showToast('Không có đơn offline nào cần đẩy.');
+        return;
+      }
+
+      isSyncingQueue = true;
+      const remaining = [];
+      let pushed = 0;
+
+      for (const item of queue) {
+        try {
+          if (item.action === 'upsert_order') {
+            const o = item.payload;
+            const { error } = await supabaseClient.from('cafe_orders').upsert({
+              client_id: o.client_id,
+              user_id: currentUser.id,
+              table_name: o.table_name,
+              items: o.items,
+              total: o.total,
+              status: o.status,
+              customer_name: o.customer_name || null,
+              note: o.note || null,
+              created_at: o.created_at,
+              paid_at: o.paid_at || null
+            }, { onConflict: 'client_id' });
+            if (error) throw error;
+            pushed++;
+          } else if (item.action === 'mark_paid') {
+            const { error } = await supabaseClient.from('cafe_orders')
+              .update({ status: 'paid', paid_at: item.payload.paid_at })
+              .eq('client_id', item.payload.client_id);
+            if (error) throw error;
+            pushed++;
+          }
+        } catch (err) {
+          console.warn('Sync error:', err.message);
+          remaining.push(item);
+        }
+      }
+
+      setPendingQueue(remaining);
+      isSyncingQueue = false;
+      if (pushed > 0) showToast(`Đã tự đẩy ${pushed} đơn offline lên Supabase!`);
+      else if (manual && remaining.length > 0) showToast('Chưa đẩy được (có thể hết hạn Pro hoặc lỗi mạng).', true);
+    }
+
+    window.addEventListener('online', () => {
+      updateNetworkAndQueueUI();
+      syncPendingOrders(false);
+    });
+    window.addEventListener('offline', updateNetworkAndQueueUI);
+    setInterval(() => { if (navigator.onLine) syncPendingOrders(false); }, 45000);
+
+    // =========================================================================
+    // 3. KHỞI TẠO & XÁC THỰC
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+      const badge = document.getElementById('supabase-status-badge');
+      if (isSupabaseConfigured) {
+        badge.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-500"></i> Đã kết nối Supabase Cloud (Hỗ trợ Offline)';
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (session?.user) {
+          currentUser = session.user;
+          await loadUserWorkspace();
+          showApp();
+        }
+      } else {
+        badge.innerHTML = '<i class="fa-solid fa-circle-info text-amber-500"></i> Chưa gắn Supabase Key — Chạy chế độ Demo Offline';
+        const savedDemo = localStorage.getItem('cafe_demo_user');
+        if (savedDemo) {
+          currentUser = JSON.parse(savedDemo);
+          await loadUserWorkspace();
+          showApp();
+        }
+      }
+      renderTableSelector();
+      updateNetworkAndQueueUI();
+    });
+
+    function switchAuthTab(mode) {
+      authMode = mode;
+      const isReg = mode === 'register';
+      document.getElementById('tab-login').className = isReg ? 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition' : 'flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow text-amber-700 transition';
+      document.getElementById('tab-register').className = isReg ? 'flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow text-amber-700 transition' : 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition';
+      document.getElementById('field-shop-name').classList.toggle('hidden', !isReg);
+      document.getElementById('auth-submit-btn').innerText = isReg ? 'Đăng ký & Dùng thử 3 ngày' : 'Đăng nhập ngay';
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const shopName = document.getElementById('auth-shop-name').value.trim() || 'Quán Cafe Mới';
+
+      if (isSupabaseConfigured) {
+        try {
+          if (authMode === 'register') {
+            const { data, error } = await supabaseClient.auth.signUp({
+              email,
+              password,
+              options: { data: { shop_name: shopName } }
+            });
+            if (error) throw error;
+            if (!data.session) {
+              showToast('Đăng ký thành công! Kiểm tra email để xác nhận rồi đăng nhập.');
+              switchAuthTab('login');
+              return;
+            }
+            currentUser = data.user;
+            if (currentUser) {
+              await supabaseClient.from('cafe_profiles').upsert({
+                id: currentUser.id,
+                email,
+                shop_name: shopName,
+                sepay_code: randomSepayCode()
+              }, { onConflict: 'id' });
+            }
+            showToast('Đăng ký thành công! Bạn có 3 ngày dùng thử.');
+          } else {
+            const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+            currentUser = data.user;
+            showToast('Đăng nhập thành công!');
+          }
+          await loadUserWorkspace();
+          showApp();
+        } catch (err) {
+          showToast(err.message || 'Lỗi xác thực Supabase', true);
+        }
+      } else {
+        currentUser = { id: 'demo_' + btoa(email).replace(/[^a-zA-Z0-9]/g, '').slice(0, 10), email, shop_name: shopName };
+        localStorage.setItem('cafe_demo_user', JSON.stringify(currentUser));
+        await loadUserWorkspace();
+        showApp();
+        showToast('Đăng nhập Demo thành công!');
+      }
+    }
+
+    async function loginDemo() {
+      currentUser = { id: 'demo_user_01', email: 'demo@sotaycafe.vn', shop_name: 'Cafe Mẫu (Demo)' };
+      localStorage.setItem('cafe_demo_user', JSON.stringify(currentUser));
+      await loadUserWorkspace();
+      showApp();
+      showToast('Chào mừng! Bạn đang dùng thử 3 ngày.');
+    }
+
+    async function logout() {
+      stopPaywallListener();
+      if (realtimeChannel && supabaseClient) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+      if (isSupabaseConfigured) await supabaseClient.auth.signOut();
+      localStorage.removeItem('cafe_demo_user');
+      currentUser = null;
+      cartsByTable = {};
+      document.getElementById('main-app').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 4. TẢI DỮ LIỆU (ƯU TIÊN CACHE KHI MẤT MẠNG)
+    // =========================================================================
+    async function loadUserWorkspace() {
+      const cached = loadCache();
+      if (cached) {
+        profile = cached.profile;
+        products = cached.products || [...DEFAULT_PRODUCTS];
+        orders = cached.orders || [];
+      }
+
+      if (isSupabaseConfigured && navigator.onLine) {
+        try {
+          await syncPendingOrders(false);
+          let { data: prof } = await supabaseClient.from('cafe_profiles').select('*').eq('id', currentUser.id).maybeSingle();
+          if (!prof) {
+            const newProf = {
+              id: currentUser.id,
+              email: currentUser.email,
+              shop_name: currentUser.shop_name || 'Quán Cafe của tôi',
+              sepay_code: randomSepayCode()
+            };
+            const { data: inserted } = await supabaseClient.from('cafe_profiles').insert(newProf).select().single();
+            prof = inserted || { ...newProf, plan_status: 'trial', expires_at: new Date(Date.now() + 3 * 86400000).toISOString() };
+          }
+          profile = prof;
+
+          const { data: prods, error: pErr } = await supabaseClient.from('cafe_products').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: true });
+          if (!pErr) {
+            if ((!prods || prods.length === 0) && !isSubscriptionExpired()) {
+              const seed = DEFAULT_PRODUCTS.map(p => ({ user_id: currentUser.id, name: p.name, price: p.price, category: p.category, icon: p.icon }));
+              const { data: insertedProds } = await supabaseClient.from('cafe_products').insert(seed).select();
+              products = insertedProds || products;
+            } else if (prods) {
+              products = prods;
+            }
+          }
+
+          const { data: ords, error: oErr } = await supabaseClient.from('cafe_orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false });
+          if (!oErr && ords) orders = ords;
+
+          saveCache();
+        } catch (err) {
+          console.warn('Offline fallback:', err.message);
+        }
+      } else if (!cached) {
+        profile = {
+          id: currentUser.id,
+          email: currentUser.email,
+          shop_name: currentUser.shop_name || 'Cafe Mẫu',
+          plan_status: 'trial',
+          expires_at: new Date(Date.now() + 3 * 86400000).toISOString(),
+          sepay_code: randomSepayCode()
+        };
+        products = [...DEFAULT_PRODUCTS];
+        orders = [];
+        saveCache();
+      }
+      renderAll();
+    }
+
+    async function syncAllData() {
+      const icon = document.getElementById('sync-icon');
+      icon.classList.add('fa-spin');
+      await syncPendingOrders(false);
+      await loadUserWorkspace();
+      setTimeout(() => icon.classList.remove('fa-spin'), 500);
+      showToast(navigator.onLine ? 'Đã đồng bộ dữ liệu!' : 'Đang mất mạng — dùng dữ liệu máy.');
+    }
+
+    function showApp() {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('main-app').classList.remove('hidden');
+      setupBillingRealtime();
+      renderAll();
+      if (isSubscriptionExpired()) openPaywallModal(true);
+    }
+
+    function setupBillingRealtime() {
+      if (!isSupabaseConfigured || !currentUser || realtimeChannel) return;
+      realtimeChannel = supabaseClient
+        .channel('profile-billing-' + currentUser.id)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'cafe_profiles',
+            filter: 'id=eq.' + currentUser.id,
+          },
+          (payload) => {
+            if (payload?.new) {
+              const prevExp = profile?.expires_at ? new Date(profile.expires_at).getTime() : 0;
+              const nextExp = payload.new.expires_at ? new Date(payload.new.expires_at).getTime() : 0;
+              profile = payload.new;
+              saveCache();
+              updateSubscriptionUI();
+              if (nextExp > prevExp && !isSubscriptionExpired()) {
+                closeModal('paywall-modal');
+                showToast('Thanh toán thành công! Đã tự động mở khóa Gói Pro.');
+                loadUserWorkspace();
+              }
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    // =========================================================================
+    // 5. KIỂM TRA HẠN DÙNG THỬ & PAYWALL SEPAY
+    // =========================================================================
+    function isSubscriptionExpired() {
+      if (!profile?.expires_at) return false;
+      return new Date(profile.expires_at).getTime() <= Date.now();
+    }
+
+    function checkAccessOrPaywall() {
+      if (isSubscriptionExpired()) {
+        openPaywallModal(true);
+        return false;
+      }
+      return true;
+    }
+
+    function updateSubscriptionUI() {
+      if (!profile) return;
+      const banner = document.getElementById('subscription-banner');
+      const text = document.getElementById('sub-banner-text');
+      const expTime = new Date(profile.expires_at).getTime();
+      const diffMs = expTime - Date.now();
+      const hoursLeft = Math.max(0, Math.ceil(diffMs / 3600000));
+      const daysLeft = Math.max(0, Math.ceil(diffMs / 86400000));
+
+      if (diffMs <= 0) {
+        banner.className = 'bg-rose-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm';
+        text.innerText = 'Đã hết hạn! Vui lòng nâng cấp Pro để tiếp tục bán hàng.';
+      } else if (profile.plan_status === 'pro') {
+        banner.className = 'bg-emerald-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm';
+        text.innerText = `Gói Pro đang hoạt động • Còn ${daysLeft} ngày`;
+      } else {
+        banner.className = hoursLeft < 24
+          ? 'bg-orange-500 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm'
+          : 'bg-amber-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm';
+        text.innerText = `Dùng thử miễn phí • Còn ${hoursLeft} giờ (${daysLeft} ngày)`;
+      }
+
+      document.getElementById('header-shop-name').innerText = profile.shop_name;
+      document.getElementById('header-user-email').innerText = profile.email;
+      document.getElementById('acc-shop-name').innerText = profile.shop_name;
+      const editShopInput = document.getElementById('acc-edit-shop-name');
+      if (editShopInput && document.activeElement !== editShopInput) {
+        editShopInput.value = profile.shop_name || '';
+      }
+      document.getElementById('acc-email').innerText = profile.email;
+      document.getElementById('acc-expiry-date').innerText = new Date(profile.expires_at).toLocaleString('vi-VN');
+      document.getElementById('acc-days-left').innerText = diffMs <= 0 ? 'Đã hết hạn' : `${hoursLeft} giờ (${daysLeft} ngày)`;
+      document.getElementById('acc-days-left').className = diffMs <= 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold';
+      document.getElementById('acc-sepay-code').innerText = profile.sepay_code;
+      document.getElementById('acc-plan-badge').innerText = profile.plan_status === 'pro' ? 'GÓI PRO' : 'DÙNG THỬ';
+    }
+
+    function renderVietQR() {
+      const amount = 100000;
+      const content = profile.sepay_code || 'CFDEMO';
+      const qrUrl = `https://img.vietqr.io/image/${BANK_CONFIG.bank}-${BANK_CONFIG.acc}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(content)}&accountName=${encodeURIComponent(BANK_CONFIG.owner)}`;
+      document.getElementById('vietqr-img').src = qrUrl;
+      document.getElementById('qr-bank-name').innerText = BANK_CONFIG.bank;
+      document.getElementById('qr-acc-no').innerText = BANK_CONFIG.acc;
+      document.getElementById('qr-content').innerText = content;
+    }
+
+    async function updateShopName() {
+      const input = document.getElementById('acc-edit-shop-name');
+      const newName = input?.value.trim();
+      if (!newName) return showToast('Vui lòng nhập tên quán!', true);
+      profile.shop_name = newName;
+      saveCache();
+      updateSubscriptionUI();
+      if (isSupabaseConfigured && navigator.onLine && currentUser) {
+        const { error } = await supabaseClient.from('cafe_profiles').update({ shop_name: newName }).eq('id', currentUser.id);
+        if (error) return showToast('Lỗi lưu tên quán: ' + error.message, true);
+      }
+      showToast('Đã cập nhật tên quán!');
+    }
+
+    function openPaywallModal(locked = false) {
+      renderVietQR();
+      document.getElementById('paywall-close-btn').classList.toggle('hidden', locked);
+      document.getElementById('paywall-subtitle').innerText = locked
+        ? 'Tài khoản đã hết hạn. Chuyển khoản 100.000đ để hệ thống mở khóa ngay!'
+        : 'Chuyển khoản đúng nội dung để SePay tự động cộng thêm 30 ngày sử dụng.';
+      const m = document.getElementById('paywall-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      startPaywallListener();
+    }
+
+    function startPaywallListener() {
+      stopPaywallListener();
+      if (!isSupabaseConfigured || !currentUser) return;
+      const baselineExpiry = profile?.expires_at ? new Date(profile.expires_at).getTime() : 0;
+      paywallPollTimer = setInterval(() => {
+        if (navigator.onLine) checkPaymentStatus(true, baselineExpiry);
+      }, 4000);
+    }
+
+    function stopPaywallListener() {
+      if (paywallPollTimer) {
+        clearInterval(paywallPollTimer);
+        paywallPollTimer = null;
+      }
+    }
+
+    async function checkPaymentStatus(silent = false, baselineExpiry = null) {
+      if (!isSupabaseConfigured) {
+        if (!silent) showToast('Chưa gắn Supabase Key.', true);
+        return;
+      }
+      const prevExp = baselineExpiry ?? (profile?.expires_at ? new Date(profile.expires_at).getTime() : 0);
+      const { data: prof } = await supabaseClient.from('cafe_profiles').select('*').eq('id', currentUser.id).single();
+      if (prof) {
+        const nextExp = prof.expires_at ? new Date(prof.expires_at).getTime() : 0;
+        profile = prof;
+        saveCache();
+        updateSubscriptionUI();
+        if (!isSubscriptionExpired() && (nextExp > prevExp || !silent)) {
+          closeModal('paywall-modal');
+          await loadUserWorkspace();
+          return showToast('Thanh toán thành công! Đã mở khóa Gói Pro.');
+        }
+      }
+      if (!silent) showToast('Chưa nhận được giao dịch SePay. Vui lòng chờ 10–30 giây rồi bấm lại!', true);
+    }
+
+    // =========================================================================
+    // 6. BÁN HÀNG (POS) — LƯU CỤC BỘ NGAY, TỰ ĐẨY KHI CÓ MẠNG
+    // =========================================================================
+    function renderTableSelector() {
+      const tables = ['Mang đi', 'Bàn 1', 'Bàn 2', 'Bàn 3', 'Bàn 4', 'Bàn 5', 'Bàn 6', 'Bàn 7', 'Bàn 8', 'Bàn 9', 'Bàn 10'];
+      document.getElementById('table-selector').innerHTML = tables.map(t => {
+        const hasItems = (cartsByTable[t] || []).length > 0;
+        return `
+        <button onclick="selectTable('${t}')" class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition flex items-center gap-1.5 ${t === currentTable ? 'bg-slate-900 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+          ${t}${hasItems ? '<span class="w-2 h-2 rounded-full bg-amber-500"></span>' : ''}
+        </button>
+      `;
+      }).join('');
+    }
+
+    function selectTable(t) {
+      currentTable = t;
+      document.getElementById('cart-table-label').innerText = t;
+      renderTableSelector();
+      renderCart();
+    }
+
+    function filterCategory(cat) {
+      currentCategory = cat;
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.className = btn.innerText === cat
+          ? 'cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-700 text-white shrink-0'
+          : 'cat-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 shrink-0';
+      });
+      renderPOSProducts();
+    }
+
+    function renderPOSProducts() {
+      const list = currentCategory === 'Tất cả' ? products : products.filter(p => p.category === currentCategory);
+      document.getElementById('pos-product-grid').innerHTML = list.map(p => `
+        <button onclick="addToCart('${escapeHtml(p.id)}')" class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm hover:border-amber-400 active:scale-95 transition text-left flex flex-col justify-between min-h-[104px]">
+          <div class="text-2xl mb-1">${escapeHtml(p.icon || '☕')}</div>
+          <div>
+            <div class="font-bold text-slate-800 text-xs sm:text-sm leading-snug line-clamp-2">${escapeHtml(p.name)}</div>
+            <div class="text-amber-700 font-extrabold text-xs sm:text-sm mt-1">${vnd(p.price)}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function addToCart(prodId) {
+      if (!checkAccessOrPaywall()) return;
+      const p = products.find(x => x.id === prodId);
+      if (!p) return;
+      const cart = getCart();
+      const existing = cart.find(x => x.id === prodId);
+      if (existing) existing.qty += 1;
+      else cart.push({ id: p.id, name: p.name, price: p.price, qty: 1 });
+      renderTableSelector();
+      renderCart();
+    }
+
+    function updateCartQty(prodId, delta) {
+      const cart = getCart();
+      const idx = cart.findIndex(x => x.id === prodId);
+      if (idx === -1) return;
+      cart[idx].qty += delta;
+      if (cart[idx].qty <= 0) cart.splice(idx, 1);
+      renderTableSelector();
+      renderCart();
+    }
+
+    function clearCart() {
+      setCart([]);
+      renderTableSelector();
+      renderCart();
+    }
+
+    function renderCart() {
+      const cart = getCart();
+      const el = document.getElementById('cart-items');
+      if (cart.length === 0) {
+        el.innerHTML = `<div class="text-center text-slate-400 py-8 text-sm"><i class="fa-solid fa-mug-saucer text-3xl mb-2 opacity-30 block"></i>Chưa chọn món nào</div>`;
+        document.getElementById('cart-total').innerText = '0đ';
+        return;
+      }
+      const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
+      el.innerHTML = cart.map(item => `
+        <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+          <div class="min-w-0 pr-2">
+            <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(item.name)}</div>
+            <div class="text-[11px] font-semibold text-amber-700">${vnd(item.price)} × ${item.qty} = ${vnd(item.price * item.qty)}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="updateCartQty('${escapeHtml(item.id)}', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-200 font-bold text-slate-600">-</button>
+            <span class="w-5 text-center text-xs font-extrabold">${item.qty}</span>
+            <button onclick="updateCartQty('${escapeHtml(item.id)}', 1)" class="w-7 h-7 rounded-lg bg-amber-700 text-white font-bold">+</button>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('cart-total').innerText = vnd(total);
+    }
+
+    function openDebtOrderModal() {
+      if (!checkAccessOrPaywall()) return;
+      if (getCart().length === 0) return showToast('Vui lòng chọn ít nhất 1 món!', true);
+      document.getElementById('debt-customer-name').value = '';
+      document.getElementById('debt-note').value = '';
+      const m = document.getElementById('debt-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    async function confirmDebtOrder() {
+      const cust = document.getElementById('debt-customer-name').value.trim();
+      if (!cust) return showToast('Vui lòng nhập tên khách ghi nợ!', true);
+      const note = document.getElementById('debt-note').value.trim();
+      closeModal('debt-modal');
+      await checkoutOrder('debt', cust, note);
+    }
+
+    async function checkoutOrder(status, customerName = '', note = '') {
+      if (!checkAccessOrPaywall()) return;
+      const cart = getCart();
+      if (cart.length === 0) return showToast('Chưa chọn món nào!', true);
+
+      const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
+      const cid = genUUID();
+      const newOrder = {
+        id: cid,
+        client_id: cid,
+        table_name: currentTable,
+        items: [...cart],
+        total,
+        status,
+        customer_name: customerName || null,
+        note: note || null,
+        created_at: new Date().toISOString(),
+        paid_at: status === 'paid' ? new Date().toISOString() : null
+      };
+
+      // Lưu ngay vào máy + giao diện tức thì (quán đông không chờ mạng)
+      orders.unshift(newOrder);
+      saveCache();
+
+      if (isSupabaseConfigured) {
+        const q = getPendingQueue();
+        q.push({ action: 'upsert_order', payload: newOrder });
+        setPendingQueue(q);
+        if (navigator.onLine) syncPendingOrders(false);
+      }
+
+      setCart([]);
+      renderTableSelector();
+      renderAll();
+      showToast(status === 'paid' ? `Đã thu ${vnd(total)} (${currentTable})` : `Đã ghi nợ ${customerName} (${vnd(total)})`);
+    }
+
+    // =========================================================================
+    // 7. SỔ NỢ
+    // =========================================================================
+    function renderDebts() {
+      const debts = orders.filter(o => o.status === 'debt');
+      const totalDebt = debts.reduce((s, o) => s + Number(o.total), 0);
+      document.getElementById('total-debt-amount').innerText = vnd(totalDebt);
+      document.getElementById('total-debt-count').innerText = debts.length + ' phiếu';
+
+      ['nav-debt-badge', 'mob-debt-badge'].forEach(id => {
+        const el = document.getElementById(id);
+        if (debts.length > 0) { el.innerText = debts.length; el.classList.remove('hidden'); }
+        else el.classList.add('hidden');
+      });
+
+      const listEl = document.getElementById('debt-list');
+      if (debts.length === 0) {
+        listEl.innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400">
+          <i class="fa-solid fa-face-smile text-4xl mb-2 text-emerald-400"></i>
+          <p class="font-bold text-slate-600">Không có khách nào đang nợ.</p>
+        </div>`;
+        return;
+      }
+
+      listEl.innerHTML = debts.map(o => `
+        <div class="bg-white p-4 rounded-2xl border border-rose-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-slate-900">${escapeHtml(o.customer_name || 'Khách quen')}</span>
+              <span class="text-[11px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-semibold">${escapeHtml(o.table_name)}</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-1">${(o.items || []).map(i => `${escapeHtml(i.name)} (×${i.qty})`).join(', ')}</div>
+            <div class="text-[11px] text-slate-400 mt-1">${new Date(o.created_at).toLocaleString('vi-VN')} ${o.note ? '• ' + escapeHtml(o.note) : ''}</div>
+          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+            <span class="text-lg font-extrabold text-rose-600">${vnd(o.total)}</span>
+            <button onclick="markDebtPaid('${escapeHtml(o.client_id || o.id)}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow transition">
+              <i class="fa-solid fa-check"></i> Đã thu tiền
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function markDebtPaid(cid) {
+      if (!checkAccessOrPaywall()) return;
+      const ord = orders.find(o => (o.client_id || o.id) === cid);
+      if (!ord) return;
+      ord.status = 'paid';
+      ord.paid_at = new Date().toISOString();
+      saveCache();
+
+      if (isSupabaseConfigured) {
+        const q = getPendingQueue();
+        q.push({ action: 'mark_paid', payload: { client_id: ord.client_id || ord.id, paid_at: ord.paid_at } });
+        setPendingQueue(q);
+        if (navigator.onLine) syncPendingOrders(false);
+      }
+      renderAll();
+      showToast(`Đã thu nợ ${ord.customer_name} (${vnd(ord.total)})!`);
+    }
+
+    // =========================================================================
+    // 8. BÁO CÁO & MENU
+    // =========================================================================
+    function getFilteredOrders() {
+      const now = new Date();
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      return orders.filter(o => {
+        const t = new Date(o.created_at).getTime();
+        if (reportRange === 'today') return t >= startOfDay;
+        if (reportRange === 'week') return t >= startOfDay - 6 * 86400000;
+        if (reportRange === 'month') return t >= new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+        return true;
+      });
+    }
+
+    function setReportRange(r) {
+      reportRange = r;
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        btn.className = btn.dataset.range === r
+          ? 'range-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-amber-700 shadow'
+          : 'range-btn px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-500';
+      });
+      renderReports();
+    }
+
+    function renderReports() {
+      const now = new Date();
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const todayRev = orders.filter(o => o.status === 'paid' && new Date(o.created_at).getTime() >= startOfDay).reduce((s, o) => s + Number(o.total), 0);
+      document.getElementById('header-today-revenue').innerText = vnd(todayRev);
+
+      const list = getFilteredOrders();
+      const paidOrders = list.filter(o => o.status === 'paid');
+      const debtOrders = list.filter(o => o.status === 'debt');
+      const itemMap = {};
+      let totalItems = 0;
+      list.forEach(o => (o.items || []).forEach(i => {
+        totalItems += i.qty;
+        if (!itemMap[i.name]) itemMap[i.name] = { qty: 0, revenue: 0 };
+        itemMap[i.name].qty += i.qty;
+        itemMap[i.name].revenue += i.qty * i.price;
+      }));
+
+      document.getElementById('rep-revenue').innerText = vnd(paidOrders.reduce((s, o) => s + Number(o.total), 0));
+      document.getElementById('rep-orders').innerText = paidOrders.length;
+      document.getElementById('rep-items-count').innerText = totalItems;
+      document.getElementById('rep-debt').innerText = vnd(debtOrders.reduce((s, o) => s + Number(o.total), 0));
+
+      const sortedItems = Object.entries(itemMap).sort((a, b) => b[1].qty - a[1].qty);
+      document.getElementById('rep-item-breakdown').innerHTML = sortedItems.length
+        ? sortedItems.map(([name, info]) => `
+            <div class="px-4 py-3 flex items-center justify-between text-sm">
+              <strong class="text-slate-800">${escapeHtml(name)}</strong>
+              <div><span class="bg-amber-100 text-amber-800 font-bold text-xs px-2 py-0.5 rounded-lg mr-2">${info.qty} ly/phần</span><span class="font-bold text-slate-700">${vnd(info.revenue)}</span></div>
+            </div>`).join('')
+        : '<div class="p-6 text-center text-slate-400 text-sm">Chưa có dữ liệu</div>';
+
+      document.getElementById('rep-order-history').innerHTML = list.length
+        ? list.map(o => `
+            <div class="px-4 py-3 flex items-center justify-between text-xs">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(o.table_name)} ${o.status === 'debt' ? `<span class="text-rose-600">(Nợ: ${escapeHtml(o.customer_name)})</span>` : '<span class="text-emerald-600">(Đã thu)</span>'}</div>
+                <div class="text-slate-500 mt-0.5">${(o.items || []).map(i => `${escapeHtml(i.name)} ×${i.qty}`).join(', ')}</div>
+                <div class="text-slate-400 mt-0.5">${new Date(o.created_at).toLocaleString('vi-VN')}</div>
+              </div>
+              <strong class="text-sm ${o.status === 'debt' ? 'text-rose-600' : 'text-emerald-600'}">${vnd(o.total)}</strong>
+            </div>`).join('')
+        : '<div class="p-6 text-center text-slate-400 text-sm">Chưa có đơn hàng nào</div>';
+    }
+
+    function copyZaloReport() {
+      const list = getFilteredOrders();
+      const revenue = list.filter(o => o.status === 'paid').reduce((s, o) => s + Number(o.total), 0);
+      const debt = list.filter(o => o.status === 'debt').reduce((s, o) => s + Number(o.total), 0);
+      copyText(`📊 BÁO CÁO ${profile.shop_name.toUpperCase()} (${reportRange.toUpperCase()})
+• Đã thu: ${vnd(revenue)}
+• Ghi nợ: ${vnd(debt)}
+• Tổng đơn: ${list.length}
+Lúc: ${new Date().toLocaleString('vi-VN')}`);
+    }
+
+    function exportCSVReport() {
+      const list = getFilteredOrders();
+      const rows = [['Thoi gian', 'Ban', 'Trang thai', 'Khach no', 'Chi tiet mon', 'Tong tien']];
+      list.forEach(o => rows.push([new Date(o.created_at).toLocaleString('vi-VN'), o.table_name, o.status === 'paid' ? 'Da thu' : 'Ghi no', o.customer_name || '', o.items.map(i => `${i.name} x${i.qty}`).join(' | '), o.total]));
+      const csv = '\uFEFF' + rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `bao-cao-cafe-${reportRange}.csv`;
+      a.click();
+    }
+
+    function renderMenuManage() {
+      document.getElementById('menu-manage-list').innerHTML = products.map(p => `
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between gap-2">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-xl bg-amber-50 flex items-center justify-center text-2xl shrink-0">${escapeHtml(p.icon || '☕')}</div>
+            <div class="min-w-0">
+              <div class="font-bold text-slate-800 text-sm truncate">${escapeHtml(p.name)}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(p.category)} • <strong class="text-amber-700">${vnd(p.price)}</strong></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="openProductModal('${escapeHtml(p.id)}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600"><i class="fa-solid fa-pen text-xs"></i></button>
+            <button onclick="deleteProduct('${escapeHtml(p.id)}')" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600"><i class="fa-solid fa-trash text-xs"></i></button>
+          </div>
+        </div>`).join('');
+    }
+
+    function openProductModal(id = '') {
+      if (!checkAccessOrPaywall()) return;
+      const p = id ? products.find(x => x.id === id) : null;
+      document.getElementById('product-modal-title').innerText = p ? 'Sửa món' : 'Thêm món mới';
+      document.getElementById('prod-id').value = p ? p.id : '';
+      document.getElementById('prod-name').value = p ? p.name : '';
+      document.getElementById('prod-price').value = p ? p.price : '';
+      document.getElementById('prod-icon').value = p ? (p.icon || '☕') : '☕';
+      document.getElementById('prod-cat').value = p ? p.category : 'Cà Phê';
+      const m = document.getElementById('product-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    async function saveProduct() {
+      const id = document.getElementById('prod-id').value;
+      const name = document.getElementById('prod-name').value.trim();
+      const price = parseInt(document.getElementById('prod-price').value, 10);
+      const icon = document.getElementById('prod-icon').value.trim() || '☕';
+      const category = document.getElementById('prod-cat').value;
+      if (!name || isNaN(price)) return showToast('Vui lòng nhập tên món và giá hợp lệ!', true);
+
+      if (id) {
+        const idx = products.findIndex(x => x.id === id);
+        if (idx > -1) {
+          products[idx] = { ...products[idx], name, price, icon, category };
+          if (isSupabaseConfigured && navigator.onLine) await supabaseClient.from('cafe_products').update({ name, price, icon, category }).eq('id', id);
+        }
+      } else {
+        if (isSupabaseConfigured && navigator.onLine) {
+          const { data } = await supabaseClient.from('cafe_products').insert({ user_id: currentUser.id, name, price, icon, category }).select().single();
+          if (data) products.push(data);
+        } else {
+          products.push({ id: genUUID(), name, price, icon, category });
+        }
+      }
+      saveCache();
+      closeModal('product-modal');
+      renderAll();
+      showToast('Đã lưu món!');
+    }
+
+    async function deleteProduct(id) {
+      if (!checkAccessOrPaywall()) return;
+      if (!confirm('Xóa món này khỏi menu?')) return;
+      products = products.filter(x => x.id !== id);
+      if (isSupabaseConfigured && navigator.onLine) await supabaseClient.from('cafe_products').delete().eq('id', id);
+      saveCache();
+      renderAll();
+      showToast('Đã xóa món!');
+    }
+
+    function switchPage(page) {
+      document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
+      document.getElementById('page-' + page).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.nav === page;
+        if (btn.closest('nav.md\\:hidden')) {
+          btn.className = active ? 'nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold active-tab relative' : 'nav-btn flex-1 flex flex-col items-center py-1 rounded-xl text-[10px] font-bold text-slate-500 relative';
+        } else {
+          btn.className = active ? 'nav-btn px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 active-tab' : 'nav-btn px-4 py-2 rounded-lg text-sm font-bold text-slate-600 flex items-center gap-2';
+        }
+      });
+    }
+
+    function closeModal(id) {
+      if (id === 'paywall-modal') stopPaywallListener();
+      const m = document.getElementById(id);
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function renderAll() {
+      updateSubscriptionUI();
+      updateNetworkAndQueueUI();
+      renderPOSProducts();
+      renderCart();
+      renderDebts();
+      renderReports();
+      renderMenuManage();
+    }
+  </script>
+</body>
+</html>
