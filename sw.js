@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sotay-cafe-v2';
+const CACHE_NAME = 'sotay-cafe-v3';
 const CORE_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {

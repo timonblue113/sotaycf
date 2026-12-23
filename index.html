@@ -521,7 +521,6 @@
     let reportRange = 'today';
     let authMode = 'login';
     let isSyncingQueue = false;
-    let realtimeChannel = null;
     let paywallPollTimer = null;
 
     const getCart = () => {
@@ -775,10 +774,6 @@
         return;
       }
       stopPaywallListener();
-      if (realtimeChannel && supabaseClient) {
-        supabaseClient.removeChannel(realtimeChannel);
-        realtimeChannel = null;
-      }
       if (isSupabaseConfigured) await supabaseClient.auth.signOut();
       localStorage.removeItem('cafe_demo_user');
       currentUser = null;
@@ -801,7 +796,11 @@
       if (isSupabaseConfigured && navigator.onLine) {
         try {
           await syncPendingOrders(false);
-          let { data: prof } = await supabaseClient.from('cafe_profiles').select('*').eq('id', currentUser.id).maybeSingle();
+          let { data: prof } = await supabaseClient
+            .from('cafe_profiles')
+            .select('id,email,shop_name,plan_status,expires_at,sepay_code')
+            .eq('id', currentUser.id)
+            .maybeSingle();
           if (!prof) {
             const newProf = {
               id: currentUser.id,
@@ -814,18 +813,30 @@
           }
           profile = prof;
 
-          const { data: prods, error: pErr } = await supabaseClient.from('cafe_products').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: true });
+          const { data: prods, error: pErr } = await supabaseClient
+            .from('cafe_products')
+            .select('id,name,price,category,icon')
+            .eq('user_id', currentUser.id)
+            .order('created_at', { ascending: true });
           if (!pErr) {
             if ((!prods || prods.length === 0) && !isSubscriptionExpired()) {
               const seed = DEFAULT_PRODUCTS.map(p => ({ user_id: currentUser.id, name: p.name, price: p.price, category: p.category, icon: p.icon }));
-              const { data: insertedProds } = await supabaseClient.from('cafe_products').insert(seed).select();
+              const { data: insertedProds } = await supabaseClient.from('cafe_products').insert(seed).select('id,name,price,category,icon');
               products = insertedProds || products;
             } else if (prods) {
               products = prods;
             }
           }
 
-          const { data: ords, error: oErr } = await supabaseClient.from('cafe_orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false });
+          // Chỉ tải đơn trong 31 ngày gần nhất HOẶC đơn đang ghi nợ để tiết kiệm Egress
+          const since31DaysISO = new Date(Date.now() - 31 * 86400000).toISOString();
+          const { data: ords, error: oErr } = await supabaseClient
+            .from('cafe_orders')
+            .select('id,client_id,table_name,items,total,status,customer_name,note,created_at,paid_at')
+            .eq('user_id', currentUser.id)
+            .or(`created_at.gte.${since31DaysISO},status.eq.debt`)
+            .order('created_at', { ascending: false })
+            .limit(500);
           if (!oErr && ords) orders = ords;
 
           saveCache();
@@ -860,39 +871,8 @@
     function showApp() {
       document.getElementById('auth-screen').classList.add('hidden');
       document.getElementById('main-app').classList.remove('hidden');
-      setupBillingRealtime();
       renderAll();
       if (isSubscriptionExpired()) openPaywallModal(true);
-    }
-
-    function setupBillingRealtime() {
-      if (!isSupabaseConfigured || !currentUser || realtimeChannel) return;
-      realtimeChannel = supabaseClient
-        .channel('profile-billing-' + currentUser.id)
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'cafe_profiles',
-            filter: 'id=eq.' + currentUser.id,
-          },
-          (payload) => {
-            if (payload?.new) {
-              const prevExp = profile?.expires_at ? new Date(profile.expires_at).getTime() : 0;
-              const nextExp = payload.new.expires_at ? new Date(payload.new.expires_at).getTime() : 0;
-              profile = payload.new;
-              saveCache();
-              updateSubscriptionUI();
-              if (nextExp > prevExp && !isSubscriptionExpired()) {
-                closeModal('paywall-modal');
-                showToast('Thanh toán thành công! Đã tự động mở khóa Gói Pro.');
-                loadUserWorkspace();
-              }
-            }
-          }
-        )
-        .subscribe();
     }
 
     // =========================================================================
